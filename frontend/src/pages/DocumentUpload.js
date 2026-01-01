@@ -7,7 +7,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Label } from '../components/ui/label';
 import { Checkbox } from '../components/ui/checkbox';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { toast } from 'sonner';
 import { 
   Upload, 
@@ -19,8 +18,7 @@ import {
   Loader2,
   ArrowUpRight,
   ArrowDownRight,
-  Sparkles,
-  AlertTriangle
+  Sparkles
 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -36,9 +34,6 @@ const DocumentUpload = () => {
   const [extractedTransactions, setExtractedTransactions] = useState([]);
   const [selectedTransactions, setSelectedTransactions] = useState([]);
   const [submitting, setSubmitting] = useState(false);
-  const [duplicates, setDuplicates] = useState([]);
-  const [showDuplicateDialog, setShowDuplicateDialog] = useState(false);
-  const [pendingTransactions, setPendingTransactions] = useState([]);
 
   useEffect(() => {
     fetchClients();
@@ -130,7 +125,7 @@ const DocumentUpload = () => {
     );
   };
 
-  const handleAddTransactions = async (skipDuplicateCheck = false) => {
+  const handleAddTransactions = async () => {
     if (!selectedClient) {
       toast.error('Please select a client');
       return;
@@ -142,47 +137,23 @@ const DocumentUpload = () => {
     }
 
     setSubmitting(true);
-    const selectedTxns = skipDuplicateCheck ? pendingTransactions : selectedTransactions.map(i => extractedTransactions[i]);
+    const selectedTxns = selectedTransactions.map(i => extractedTransactions[i]);
 
     try {
       const formData = new FormData();
       formData.append('client_id', selectedClient);
       formData.append('transactions', JSON.stringify(selectedTxns));
-      formData.append('skip_duplicate_check', skipDuplicateCheck);
 
       const response = await axios.post(`${API}/ai/bulk-add-transactions`, formData);
       
-      if (response.data.has_duplicates && !skipDuplicateCheck) {
-        setDuplicates(response.data.duplicates);
-        setPendingTransactions(selectedTxns);
-        setShowDuplicateDialog(true);
-        toast.warning(`${response.data.count} added, ${response.data.duplicates.length} duplicates found`);
+      if (response.data.skipped > 0) {
+        toast.success(`Added ${response.data.added} new, skipped ${response.data.skipped} duplicates`);
       } else {
-        toast.success(`Added ${response.data.count} transactions`);
-        navigate(`/clients/${selectedClient}`);
+        toast.success(`Added ${response.data.added} transactions`);
       }
-    } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to add transactions');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleAddDuplicates = async () => {
-    setShowDuplicateDialog(false);
-    setSubmitting(true);
-    
-    try {
-      const formData = new FormData();
-      formData.append('client_id', selectedClient);
-      formData.append('transactions', JSON.stringify(duplicates));
-      formData.append('skip_duplicate_check', 'true');
-
-      const response = await axios.post(`${API}/ai/bulk-add-transactions`, formData);
-      toast.success(`Added ${response.data.count} duplicate transactions`);
       navigate(`/clients/${selectedClient}`);
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to add duplicates');
+      toast.error(error.response?.data?.detail || 'Failed to add transactions');
     } finally {
       setSubmitting(false);
     }
@@ -371,9 +342,13 @@ const DocumentUpload = () => {
                   ))}
                 </div>
 
+                <p className="text-xs text-slate-500 text-center">
+                  Duplicates (same date, amount, description) will be automatically skipped
+                </p>
+
                 {/* Add Button */}
                 <Button
-                  onClick={() => handleAddTransactions(false)}
+                  onClick={handleAddTransactions}
                   disabled={!selectedClient || selectedTransactions.length === 0 || submitting}
                   className="w-full bg-emerald-600 hover:bg-emerald-700"
                   data-testid="add-transactions-btn"
@@ -402,65 +377,6 @@ const DocumentUpload = () => {
           </CardContent>
         </Card>
       </div>
-
-      {/* Duplicate Dialog */}
-      <Dialog open={showDuplicateDialog} onOpenChange={setShowDuplicateDialog}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="font-heading flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-amber-500" />
-              Duplicate Transactions Found
-            </DialogTitle>
-          </DialogHeader>
-          <div className="py-4">
-            <p className="text-slate-600 mb-4">
-              The following {duplicates.length} transaction(s) already exist. Do you want to add them anyway?
-            </p>
-            <div className="max-h-[300px] overflow-y-auto space-y-2">
-              {duplicates.map((txn, index) => (
-                <div
-                  key={index}
-                  className="flex items-center gap-3 p-3 rounded-lg border border-amber-200 bg-amber-50"
-                >
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                    txn.type === 'credit' ? 'bg-emerald-100' : 'bg-rose-100'
-                  }`}>
-                    {txn.type === 'credit' ? (
-                      <ArrowDownRight className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <ArrowUpRight className="w-4 h-4 text-rose-500" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-900 truncate">
-                      {txn.description || (txn.type === 'credit' ? 'Credit' : 'Debit')}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Existing: {txn.existing_date} | New: {txn.date}
-                    </p>
-                  </div>
-                  <p className={`font-mono font-semibold ${
-                    txn.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'
-                  }`}>
-                    {formatCurrency(txn.amount)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setShowDuplicateDialog(false)}>
-              Skip Duplicates
-            </Button>
-            <Button 
-              onClick={handleAddDuplicates}
-              className="bg-amber-600 hover:bg-amber-700"
-            >
-              Add Anyway ({duplicates.length})
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };
