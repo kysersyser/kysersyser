@@ -246,6 +246,39 @@ async def get_me(user: dict = Depends(get_current_user)):
         "can_delete": user.get("can_delete", False)
     }
 
+class ProfileUpdate(BaseModel):
+    name: str
+    phone: Optional[str] = None
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str
+
+@api_router.put("/auth/profile")
+async def update_profile(profile: ProfileUpdate, user: dict = Depends(get_current_user)):
+    result = await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"name": profile.name, "phone": profile.phone}}
+    )
+    if result.modified_count == 0:
+        raise HTTPException(status_code=400, detail="Failed to update profile")
+    return {"message": "Profile updated successfully"}
+
+@api_router.put("/auth/change-password")
+async def change_password(data: PasswordChange, user: dict = Depends(get_current_user)):
+    # Verify current password
+    db_user = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    if not verify_password(data.current_password, db_user["password"]):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    
+    # Update to new password
+    new_hash = hash_password(data.new_password)
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"password": new_hash}}
+    )
+    return {"message": "Password changed successfully"}
+
 # ==================== USER MANAGEMENT ====================
 
 @api_router.get("/users", response_model=List[UserResponse])
