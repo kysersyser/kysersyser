@@ -704,16 +704,15 @@ async def bulk_add_transactions(
     for txn in txn_list:
         txn_type = txn.get("type", "credit")
         txn_amount = float(txn.get("amount", 0))
-        txn_description = txn.get("description", "")
+        txn_description = str(txn.get("description", "")).strip()
         txn_date = txn.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
         
-        # Check for duplicate (same client, type, amount, description, AND date)
+        # Check for duplicate (same client, amount, date, AND description)
         existing = await db.transactions.find_one({
             "client_id": client_id,
-            "type": txn_type,
             "amount": txn_amount,
             "description": txn_description,
-            "date": {"$regex": f"^{txn_date[:10]}"}  # Match date prefix
+            "date": {"$regex": f"^{txn_date[:10]}"}
         }, {"_id": 0})
         
         if existing:
