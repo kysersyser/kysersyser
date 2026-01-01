@@ -15,6 +15,7 @@ import bcrypt
 from emergentintegrations.llm.openai import LlmChat
 from emergentintegrations.llm.chat import UserMessage
 from PyPDF2 import PdfReader
+import pdfplumber
 from docx import Document
 import openpyxl
 import io
