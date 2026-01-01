@@ -620,23 +620,30 @@ async def extract_transactions(
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
     # Use OpenAI via Emergent to extract transactions
-    prompt = f"""Analyze this document and extract all financial transactions.
-For each transaction, identify:
-1. Type: "credit" (money received/incoming) or "debit" (money paid/outgoing)
-2. Amount: The numerical amount
-3. Description: Brief description of the transaction
-4. Date: If available in the document
+    prompt = f"""Analyze this document carefully and extract ALL financial transactions, including duplicates if they exist.
 
-Return ONLY a valid JSON array of transactions. Example format:
+For EACH transaction found, identify:
+1. Type: "credit" (money received/incoming/deposit/payment received) or "debit" (money paid/outgoing/expense/payment made)
+2. Amount: The exact numerical amount (numbers only, no currency symbols)
+3. Description: Brief description of the transaction
+4. Date: Date if mentioned (format: YYYY-MM-DD)
+
+IMPORTANT:
+- Extract EVERY transaction, even if amounts or descriptions repeat
+- Include ALL entries from tables, lists, or statements
+- Do not skip or merge similar transactions
+- Each row/line with an amount is a separate transaction
+
+Return ONLY a valid JSON array. Example:
 [
-  {{"type": "credit", "amount": 5000, "description": "Payment received from customer", "date": "2024-01-15"}},
-  {{"type": "debit", "amount": 2000, "description": "Electricity bill payment", "date": "2024-01-16"}}
+  {{"type": "credit", "amount": 5000, "description": "Payment from customer", "date": "2024-01-15"}},
+  {{"type": "debit", "amount": 2000, "description": "Bill payment", "date": "2024-01-16"}}
 ]
 
-If no transactions found, return empty array: []
+If no transactions found, return: []
 
 Document content:
-{text[:8000]}
+{text[:12000]}
 """
     
     try:
