@@ -639,7 +639,7 @@ Document content:
 """
     
     try:
-        chat = OpenAIChat(api_key=EMERGENT_API_KEY)
+        chat = LlmChat(api_key=EMERGENT_API_KEY)
         response_text = await chat.chat(prompt)
         
         # Extract JSON from response
