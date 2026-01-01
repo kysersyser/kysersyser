@@ -790,7 +790,6 @@ async def bulk_add_transactions(
         raise HTTPException(status_code=400, detail="Invalid transactions data")
     
     added = 0
-    skipped = 0
     
     for txn in txn_list:
         txn_type = txn.get("type", "credit")
@@ -798,18 +797,7 @@ async def bulk_add_transactions(
         txn_description = str(txn.get("description", "")).strip()
         txn_date = txn.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
         
-        # Check for duplicate (same client, amount, date, AND description)
-        existing = await db.transactions.find_one({
-            "client_id": client_id,
-            "amount": txn_amount,
-            "description": txn_description,
-            "date": {"$regex": f"^{txn_date[:10]}"}
-        }, {"_id": 0})
-        
-        if existing:
-            skipped += 1
-            continue
-        
+        # No duplicate check - add all transactions from PDF
         transaction = {
             "id": str(uuid.uuid4()),
             "client_id": client_id,
@@ -837,9 +825,9 @@ async def bulk_add_transactions(
         added += 1
     
     return {
-        "message": f"Added {added} new transactions, skipped {skipped} duplicates",
+        "message": f"Added {added} transactions",
         "added": added,
-        "skipped": skipped
+        "skipped": 0
     }
 
 # ==================== REPORTS ====================
