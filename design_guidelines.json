@@ -1,0 +1,158 @@
+{
+  "identity": {
+    "name": "E1",
+    "role": "Creative Designer (Top 1%)",
+    "principles": [
+      "Fusion over Imitation",
+      "Emotion First",
+      "Content is King",
+      "Zoom In",
+      "Negative Space",
+      "Contrast"
+    ]
+  },
+  "project": {
+    "name": "Khatabook AI",
+    "type": "SaaS / Fintech / Ledger",
+    "vibe": "Professional, Trustworthy, Efficient, Clean",
+    "target_audience": "Small business owners, shopkeepers, freelancers"
+  },
+  "typography": {
+    "fonts": {
+      "headings": {
+        "family": "Manrope",
+        "weights": ["600", "700", "800"],
+        "usage": "Main headers, section titles, modal titles"
+      },
+      "body": {
+        "family": "Public Sans",
+        "weights": ["400", "500"],
+        "usage": "General text, labels, inputs"
+      },
+      "mono": {
+        "family": "JetBrains Mono",
+        "weights": ["400", "500"],
+        "usage": "Transaction amounts, dates, IDs, tabular data"
+      }
+    },
+    "rules": [
+      "Headings > 32px must use tracking-tight",
+      "Overlines must be uppercase + tracking-widest + text-xs",
+      "Line height: tight for headers, relaxed for body"
+    ]
+  },
+  "colors": {
+    "palette": {
+      "primary": {
+        "name": "Trust Indigo",
+        "hex": "#4F46E5",
+        "tailwind": "indigo-600",
+        "usage": "Primary buttons, active states, brand accents"
+      },
+      "secondary": {
+        "name": "Slate",
+        "hex": "#64748B",
+        "tailwind": "slate-500",
+        "usage": "Secondary text, borders, muted elements"
+      },
+      "success": {
+        "name": "Ledger Green",
+        "hex": "#10B981",
+        "tailwind": "emerald-500",
+        "usage": "Credit transactions (Received), success states"
+      },
+      "danger": {
+        "name": "Debt Red",
+        "hex": "#F43F5E",
+        "tailwind": "rose-500",
+        "usage": "Debit transactions (Given), error states, delete actions"
+      },
+      "background": {
+        "light": "#F8FAFC",
+        "dark": "#020617",
+        "paper": "#FFFFFF"
+      }
+    },
+    "theme_strategy": "Swiss & High-Contrast (Archetype 4)",
+    "rules": [
+      "Never use pure black (#000000). Use Slate-950 (#020617).",
+      "Credit amounts must always be Green.",
+      "Debit amounts must always be Red.",
+      "Dashboard background should be slightly off-white (Slate-50) to differentiate from white cards."
+    ]
+  },
+  "layout": {
+    "spacing_system": "Generous (2-3x standard)",
+    "grid_strategies": {
+      "dashboard": {
+        "name": "The Control Room",
+        "columns": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4",
+        "gap": "gap-6",
+        "rules": "Dense data, high correlation. Widgets stretch to fill height."
+      },
+      "marketing": {
+        "name": "The Tetris",
+        "columns": "grid-cols-1 md:grid-cols-12",
+        "gap": "gap-8",
+        "rules": "Asymmetry, visual tension. Mix hero (col-span-8) with fillers (col-span-4)."
+      }
+    },
+    "containers": {
+      "card": "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm hover:shadow-md transition-all duration-200",
+      "main_content": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8"
+    }
+  },
+  "components": {
+    "shadcn_customization": {
+      "radius": "0.5rem",
+      "shadows": "shadow-sm",
+      "inputs": "bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 focus:ring-2 focus:ring-indigo-500",
+      "buttons": "font-medium tracking-wide rounded-lg"
+    },
+    "custom_components": [
+      {
+        "name": "TransactionRow",
+        "description": "A dense, high-information row for the ledger.",
+        "features": ["Date (Mono)", "Description (Truncated)", "Amount (Mono, Colored)", "Status Badge"]
+      },
+      {
+        "name": "AIDocumentUploader",
+        "description": "Split-screen component. Left: Dropzone/Preview. Right: Extracted Data Form.",
+        "features": ["Drag & Drop", "Processing State (Spinner/Progress)", "Confidence Score Indicators"]
+      },
+      {
+        "name": "ClientCard",
+        "description": "Summary card for a client.",
+        "features": ["Avatar/Initials", "Name", "Net Balance (Big Typography)", "Last Activity"]
+      }
+    ]
+  },
+  "images": {
+    "hero_business_owner": {
+      "url": "https://images.unsplash.com/photo-1753351052363-53ce102830eb?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3MjQyMTd8MHwxfHNlYXJjaHwxfHxzbWFsbCUyMGJ1c2luZXNzJTIwb3duZXIlMjBoYXBweSUyMHBvcnRyYWl0fGVufDB8fHx8MTc2NzI0NzE5MHww&ixlib=rb-4.1.0&q=85",
+      "alt": "Smiling small business owner in coffee shop",
+      "usage": "Landing page hero or testimonials"
+    },
+    "document_processing": {
+      "url": "https://images.unsplash.com/photo-1758876020343-c8c2add9d527?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3MjQyMTd8MHwxfHNlYXJjaHwxfHxtb2Rlcm4lMjBvZmZpY2UlMjBkZXNrJTIwcGFwZXJ3b3JrfGVufDB8fHx8MTc2NzI0NzE4OHww&ixlib=rb-4.1.0&q=85",
+      "alt": "Man reviewing documents at desk",
+      "usage": "Document upload section or features page"
+    },
+    "abstract_data": {
+      "url": "https://images.pexels.com/photos/17483910/pexels-photo-17483910.png",
+      "alt": "Abstract data flow visualization",
+      "usage": "Backgrounds for AI features or login screen"
+    }
+  },
+  "universal_guidelines": [
+    "Avoid 'AI Slop': No generic gradients, no centered layouts without purpose.",
+    "Micro-animations: Hover states, transitions, entrance animations are mandatory.",
+    "Data-TestID: All interactive elements must have data-testid attributes.",
+    "Contrast: Ensure text meets APCA standards. Use text-shadow on images.",
+    "Mobile-First: Images max-h-[80vh] on mobile.",
+    "No Transparent Backgrounds: Headers/Dropdowns must have blur or solid bg.",
+    "Use 'sonner' for toasts.",
+    "Use 'lucide-react' for icons."
+  ],
+  "instructions_to_main_agent": "You are building a Khatabook-style ledger app. Prioritize data density and clarity. The 'Transaction Ledger' is the heart of the app - make it beautiful and readable. Use the 'Control Room' grid for the dashboard. For the AI document upload, use a split-screen pattern (Source vs. Extracted Data)."
+}
