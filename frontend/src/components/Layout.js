@@ -31,10 +31,11 @@ const Layout = ({ children }) => {
     { path: '/clients', icon: BookOpen, label: 'Clients' },
     { path: '/upload', icon: FileUp, label: 'AI Upload' },
     { path: '/reports', icon: BarChart3, label: 'Reports' },
+    { path: '/settings', icon: Settings, label: 'Settings' },
   ];
 
   if (isAdmin()) {
-    navItems.push({ path: '/users', icon: UserCog, label: 'User Management' });
+    navItems.splice(4, 0, { path: '/users', icon: UserCog, label: 'User Management' });
   }
 
   const NavLink = ({ item }) => {
