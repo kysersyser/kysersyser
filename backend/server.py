@@ -645,7 +645,8 @@ Document content:
             session_id=str(uuid.uuid4()),
             system_message="You are a financial document analyzer. Extract transactions and return only valid JSON."
         )
-        response_text = await chat.send_message(prompt)
+        user_msg = UserMessage(text=prompt)
+        response_text = await chat.send_message(user_msg)
         
         # Extract JSON from response
         json_match = re.search(r'\[[\s\S]*\]', response_text)
