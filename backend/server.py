@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 import jwt
 import bcrypt
-from openai import OpenAI
+from emergentintegrations.llm.openai import OpenAIChat
 from PyPDF2 import PdfReader
 from docx import Document
 import openpyxl
@@ -33,12 +33,8 @@ JWT_SECRET = os.environ.get('JWT_SECRET', 'khatabook-secret-key-2024')
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24
 
-# Configure OpenAI with Emergent Key
-OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
-openai_client = OpenAI(
-    api_key=OPENAI_API_KEY,
-    base_url="https://api.emergentagent.com/v1"
-)
+# Configure AI with Emergent Key
+EMERGENT_API_KEY = os.environ.get('EMERGENT_API_KEY', '')
 
 # Create the main app
 app = FastAPI(title="Khatabook AI")
