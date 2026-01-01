@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Label } from '../components/ui/label';
 import { Checkbox } from '../components/ui/checkbox';
+import { Input } from '../components/ui/input';
 import { toast } from 'sonner';
 import { 
   Upload, 
@@ -19,8 +20,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Sparkles,
-  IndianRupee,
-  Receipt
+  Pencil
 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -36,6 +36,8 @@ const DocumentUpload = () => {
   const [extractedTransactions, setExtractedTransactions] = useState([]);
   const [selectedTransactions, setSelectedTransactions] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const [rawText, setRawText] = useState('');
+  const [showRawText, setShowRawText] = useState(false);
 
   useEffect(() => {
     fetchClients();
@@ -68,6 +70,7 @@ const DocumentUpload = () => {
       setFile(droppedFile);
       setExtractedTransactions([]);
       setSelectedTransactions([]);
+      setRawText('');
     }
   }, []);
 
@@ -77,6 +80,7 @@ const DocumentUpload = () => {
       setFile(selectedFile);
       setExtractedTransactions([]);
       setSelectedTransactions([]);
+      setRawText('');
     }
   };
 
@@ -106,13 +110,12 @@ const DocumentUpload = () => {
       const transactions = response.data.transactions || [];
       setExtractedTransactions(transactions);
       setSelectedTransactions(transactions.map((_, i) => i));
+      setRawText(response.data.raw_text || '');
       
       if (transactions.length === 0) {
         toast.warning('No transactions found in the document');
       } else {
-        const totalCredit = transactions.filter(t => t.type === 'credit').reduce((sum, t) => sum + t.amount, 0);
-        const totalDebit = transactions.filter(t => t.type === 'debit').reduce((sum, t) => sum + t.amount, 0);
-        toast.success(`Found ${transactions.length} transactions | Credit: ₹${totalCredit.toLocaleString('en-IN')} | Debit: ₹${totalDebit.toLocaleString('en-IN')}`);
+        toast.success(`Found ${transactions.length} transactions`);
       }
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to extract transactions');
@@ -126,6 +129,39 @@ const DocumentUpload = () => {
       prev.includes(index) 
         ? prev.filter(i => i !== index)
         : [...prev, index]
+    );
+  };
+
+  // Toggle transaction type (credit <-> debit)
+  const toggleType = (index) => {
+    setExtractedTransactions(prev => 
+      prev.map((txn, i) => 
+        i === index 
+          ? { ...txn, type: txn.type === 'credit' ? 'debit' : 'credit' }
+          : txn
+      )
+    );
+  };
+
+  // Update transaction amount
+  const updateAmount = (index, amount) => {
+    setExtractedTransactions(prev => 
+      prev.map((txn, i) => 
+        i === index 
+          ? { ...txn, amount: parseFloat(amount) || 0 }
+          : txn
+      )
+    );
+  };
+
+  // Update transaction description
+  const updateDescription = (index, description) => {
+    setExtractedTransactions(prev => 
+      prev.map((txn, i) => 
+        i === index 
+          ? { ...txn, description }
+          : txn
+      )
     );
   };
 
@@ -167,14 +203,16 @@ const DocumentUpload = () => {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
-      maximumFractionDigits: 0
+      maximumFractionDigits: 2
     }).format(amount || 0);
   };
 
   // Calculate totals for selected transactions
-  const selectedTxns = selectedTransactions.map(i => extractedTransactions[i]);
-  const totalCredit = selectedTxns.filter(t => t?.type === 'credit').reduce((sum, t) => sum + (t?.amount || 0), 0);
-  const totalDebit = selectedTxns.filter(t => t?.type === 'debit').reduce((sum, t) => sum + (t?.amount || 0), 0);
+  const selectedTxns = selectedTransactions.map(i => extractedTransactions[i]).filter(Boolean);
+  const totalCredit = selectedTxns.filter(t => t.type === 'credit').reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+  const totalDebit = selectedTxns.filter(t => t.type === 'debit').reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+  const creditCount = selectedTxns.filter(t => t.type === 'credit').length;
+  const debitCount = selectedTxns.filter(t => t.type === 'debit').length;
 
   if (!canCreate()) {
     return (
@@ -237,6 +275,7 @@ const DocumentUpload = () => {
                     onClick={() => {
                       setFile(null);
                       setExtractedTransactions([]);
+                      setRawText('');
                     }}
                     className="ml-2"
                   >
@@ -281,6 +320,25 @@ const DocumentUpload = () => {
                 </>
               )}
             </Button>
+
+            {/* Raw Text Preview */}
+            {rawText && (
+              <div className="mt-4">
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={() => setShowRawText(!showRawText)}
+                  className="w-full"
+                >
+                  {showRawText ? 'Hide' : 'Show'} Raw Document Text
+                </Button>
+                {showRawText && (
+                  <pre className="mt-2 p-3 bg-slate-100 rounded-lg text-xs overflow-auto max-h-[200px] text-slate-600">
+                    {rawText}
+                  </pre>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -302,11 +360,11 @@ const DocumentUpload = () => {
                 {/* Summary Stats */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="bg-emerald-50 rounded-lg p-3 text-center">
-                    <p className="text-xs text-emerald-600 mb-1">Total Credit</p>
+                    <p className="text-xs text-emerald-600 mb-1">Credit (+) - {creditCount} entries</p>
                     <p className="font-mono font-bold text-emerald-700">{formatCurrency(totalCredit)}</p>
                   </div>
                   <div className="bg-rose-50 rounded-lg p-3 text-center">
-                    <p className="text-xs text-rose-600 mb-1">Total Debit</p>
+                    <p className="text-xs text-rose-600 mb-1">Debit (-) - {debitCount} entries</p>
                     <p className="font-mono font-bold text-rose-600">{formatCurrency(totalDebit)}</p>
                   </div>
                 </div>
@@ -328,12 +386,16 @@ const DocumentUpload = () => {
                   </Select>
                 </div>
 
+                <p className="text-xs text-amber-600 bg-amber-50 p-2 rounded">
+                  💡 Click on Credit/Debit badge to toggle type. Click amount or description to edit.
+                </p>
+
                 {/* Transaction List */}
-                <div className="max-h-[300px] overflow-y-auto space-y-2">
+                <div className="max-h-[350px] overflow-y-auto space-y-2">
                   {extractedTransactions.map((txn, index) => (
                     <div
                       key={index}
-                      className={`flex items-center gap-3 p-3 rounded-lg border transition-all ${
+                      className={`flex items-center gap-2 p-3 rounded-lg border transition-all ${
                         selectedTransactions.includes(index)
                           ? 'border-indigo-200 bg-indigo-50'
                           : 'border-slate-200 bg-white'
@@ -344,34 +406,57 @@ const DocumentUpload = () => {
                         checked={selectedTransactions.includes(index)}
                         onCheckedChange={() => toggleTransaction(index)}
                       />
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                        txn.type === 'credit' ? 'bg-emerald-100' : 'bg-rose-100'
-                      }`}>
+                      
+                      {/* Clickable Type Badge */}
+                      <button
+                        onClick={() => toggleType(index)}
+                        className={`flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium transition-all cursor-pointer hover:opacity-80 ${
+                          txn.type === 'credit' 
+                            ? 'bg-emerald-100 text-emerald-700' 
+                            : 'bg-rose-100 text-rose-700'
+                        }`}
+                        title="Click to toggle Credit/Debit"
+                      >
                         {txn.type === 'credit' ? (
-                          <ArrowDownRight className="w-4 h-4 text-emerald-600" />
+                          <>
+                            <ArrowDownRight className="w-3 h-3" />
+                            Cr
+                          </>
                         ) : (
-                          <ArrowUpRight className="w-4 h-4 text-rose-500" />
+                          <>
+                            <ArrowUpRight className="w-3 h-3" />
+                            Dr
+                          </>
                         )}
-                      </div>
+                      </button>
+
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-900 truncate">
-                          {txn.description || (txn.type === 'credit' ? 'Credit' : 'Debit')}
-                        </p>
+                        <input
+                          type="text"
+                          value={txn.description || ''}
+                          onChange={(e) => updateDescription(index, e.target.value)}
+                          className="text-sm font-medium text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:outline-none w-full truncate"
+                          placeholder="Description..."
+                        />
                         {txn.date && (
                           <p className="text-xs text-slate-500">{txn.date}</p>
                         )}
                       </div>
-                      <p className={`font-mono font-semibold ${
-                        txn.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'
-                      }`}>
-                        {txn.type === 'credit' ? '+' : '-'}{formatCurrency(txn.amount)}
-                      </p>
+                      
+                      <input
+                        type="number"
+                        value={txn.amount || ''}
+                        onChange={(e) => updateAmount(index, e.target.value)}
+                        className={`font-mono font-semibold text-right w-24 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:outline-none ${
+                          txn.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'
+                        }`}
+                      />
                     </div>
                   ))}
                 </div>
 
                 <p className="text-xs text-slate-500 text-center">
-                  Duplicates (same date + amount + description) will be skipped automatically
+                  Duplicates (same date + amount + description) will be skipped
                 </p>
 
                 {/* Add Button */}
