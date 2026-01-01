@@ -620,34 +620,45 @@ async def extract_transactions(
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
     # Use OpenAI via Emergent to extract transactions
-    prompt = f"""You are a financial document analyzer. Analyze this document and extract ALL transactions.
+    prompt = f"""You are analyzing a financial statement/ledger document. 
 
-IMPORTANT - Identify transaction TYPE correctly:
-- DEBIT (-): Money PAID OUT, expenses, payments made, withdrawals, purchases, bills paid, money given
-- CREDIT (+): Money RECEIVED, income, deposits, payments received, money collected, sales
+DOCUMENT STRUCTURE:
+This document likely has a TABLE with columns like:
+- Date | Details | Debit(-) | Credit(+) | Balance
+OR
+- Date | Particulars | Withdrawal | Deposit | Balance
 
-For EACH transaction found, extract:
-1. type: "debit" OR "credit" (based on above rules)
-2. amount: numerical amount only
-3. description: brief description
-4. date: date if available (YYYY-MM-DD format)
+CRITICAL RULES FOR TYPE:
+1. If amount appears under "Debit(-)" or "Withdrawal" or "Dr" column → type = "debit"
+2. If amount appears under "Credit(+)" or "Deposit" or "Cr" column → type = "credit"
+3. If row shows amount in BOTH debit and credit columns, create TWO separate transactions
+4. Look at column headers to determine which column the amount belongs to
+5. Numbers in "Balance" column should be IGNORED - don't create transactions from balance
 
-RULES:
-- If document shows "Dr" or "-" or "paid" or "expense" or "withdrawal" → type = "debit"
-- If document shows "Cr" or "+" or "received" or "deposit" or "income" → type = "credit"
-- Extract EVERY transaction, even duplicates
-- Each row/line with amount is separate transaction
+EXTRACT EVERY ROW as a transaction with:
+- type: "debit" or "credit" (based on which column the amount is in)
+- amount: the number (without currency symbol)
+- description: text from Details/Particulars column
+- date: date from Date column (format: YYYY-MM-DD)
 
-Return ONLY valid JSON array:
+Example input row:
+"16 Oct | binance | | 25,000.00 | 25,000.00 Cr"
+This has amount 25,000 in Credit(+) column → {{"type": "credit", "amount": 25000, "description": "binance", "date": "2025-10-16"}}
+
+Example input row:
+"20 Oct | withdrawal | 10,000.00 | | 15,000.00 Cr"  
+This has amount 10,000 in Debit(-) column → {{"type": "debit", "amount": 10000, "description": "withdrawal", "date": "2025-10-20"}}
+
+Return ONLY valid JSON array. Extract ALL rows, don't skip any:
 [
-  {{"type": "debit", "amount": 5000, "description": "Bill payment", "date": "2024-01-15"}},
-  {{"type": "credit", "amount": 10000, "description": "Payment received", "date": "2024-01-16"}}
+  {{"type": "credit", "amount": 25000, "description": "binance", "date": "2025-10-16"}},
+  {{"type": "debit", "amount": 10000, "description": "withdrawal", "date": "2025-10-20"}}
 ]
 
-If no transactions: []
+If no transactions found: []
 
-Document:
-{text[:12000]}
+Document content:
+{text[:15000]}
 """
     
     try:
