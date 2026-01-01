@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 import jwt
 import bcrypt
-from emergentintegrations.llm.openai import OpenAIChat
+from emergentintegrations.llm.openai import LlmChat
 from PyPDF2 import PdfReader
 from docx import Document
 import openpyxl
