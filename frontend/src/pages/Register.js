@@ -40,7 +40,7 @@ const Register = () => {
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-600 shadow-lg shadow-indigo-200 mb-4">
             <BookOpen className="w-8 h-8 text-white" />
           </div>
-          <h1 className="font-heading font-bold text-3xl text-slate-900">Khatabook AI</h1>
+          <h1 className="font-heading font-bold text-3xl text-slate-900">Digital Book</h1>
           <p className="text-slate-500 mt-2">Create your account to get started</p>
         </div>
 

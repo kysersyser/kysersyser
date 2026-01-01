@@ -38,8 +38,8 @@ const Login = () => {
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-600 shadow-lg shadow-indigo-200 mb-4">
             <BookOpen className="w-8 h-8 text-white" />
           </div>
-          <h1 className="font-heading font-bold text-3xl text-slate-900">Khatabook AI</h1>
-          <p className="text-slate-500 mt-2">Smart ledger management powered by AI</p>
+          <h1 className="font-heading font-bold text-3xl text-slate-900">Digital Book</h1>
+          <p className="text-slate-500 mt-2">Smart ledger management for your business</p>
         </div>
 
         <Card className="border-slate-200 shadow-xl shadow-slate-200/50">

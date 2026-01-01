@@ -66,7 +66,7 @@ const Layout = ({ children }) => {
         >
           <Menu className="w-6 h-6 text-slate-600" />
         </button>
-        <h1 className="font-heading font-bold text-xl text-indigo-600">Khatabook AI</h1>
+        <h1 className="font-heading font-bold text-xl text-indigo-600">Digital Book</h1>
         <div className="w-10" />
       </header>
 
@@ -87,7 +87,7 @@ const Layout = ({ children }) => {
         <div className="flex flex-col h-full">
           {/* Logo */}
           <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200">
-            <h1 className="font-heading font-bold text-xl text-indigo-600">Khatabook AI</h1>
+            <h1 className="font-heading font-bold text-xl text-indigo-600">Digital Book</h1>
             <button
               onClick={() => setSidebarOpen(false)}
               className="lg:hidden p-2 rounded-lg hover:bg-slate-100"
