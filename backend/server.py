@@ -622,45 +622,45 @@ async def extract_transactions(
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
     # Use OpenAI via Emergent to extract transactions
-    prompt = f"""You are analyzing a financial statement/ledger document. 
+    prompt = f"""You are analyzing a Khatabook financial statement PDF.
 
-DOCUMENT STRUCTURE:
-This document likely has a TABLE with columns like:
-- Date | Details | Debit(-) | Credit(+) | Balance
-OR
-- Date | Particulars | Withdrawal | Deposit | Balance
+THE DOCUMENT HAS THIS EXACT STRUCTURE:
+- Column headers: Date | Details | Debit(-) | Credit(+) | Balance
+- Each row is ONE transaction
+- If amount is in "Debit(-)" column = type is "debit" 
+- If amount is in "Credit(+)" column = type is "credit"
+- "-" or empty means no amount in that column
+- IGNORE "Balance" column - don't create transactions from it
+- IGNORE rows with "Total" (October Total, November Total, Grand Total)
 
-CRITICAL RULES FOR TYPE:
-1. If amount appears under "Debit(-)" or "Withdrawal" or "Dr" column → type = "debit"
-2. If amount appears under "Credit(+)" or "Deposit" or "Cr" column → type = "credit"
-3. If row shows amount in BOTH debit and credit columns, create TWO separate transactions
-4. Look at column headers to determine which column the amount belongs to
-5. Numbers in "Balance" column should be IGNORED - don't create transactions from balance
+EXAMPLES FROM THIS DOCUMENT:
+"16 Oct binance - 25,000.00 25,000.00 Cr" 
+→ Amount 25000 is in Credit column → {{"type": "credit", "amount": 25000, "description": "binance", "date": "2025-10-16"}}
 
-EXTRACT EVERY ROW as a transaction with:
-- type: "debit" or "credit" (based on which column the amount is in)
-- amount: the number (without currency symbol)
-- description: text from Details/Particulars column
-- date: date from Date column (format: YYYY-MM-DD)
+"21 Nov phone pay 20,000.00 - 4,90,000.00 Cr"
+→ Amount 20000 is in Debit column → {{"type": "debit", "amount": 20000, "description": "phone pay", "date": "2025-11-21"}}
 
-Example input row:
-"16 Oct | binance | | 25,000.00 | 25,000.00 Cr"
-This has amount 25,000 in Credit(+) column → {{"type": "credit", "amount": 25000, "description": "binance", "date": "2025-10-16"}}
+"29 Nov Axis ac transfer 50,000.00 - 9,34,600.00 Cr"
+→ Amount 50000 is in Debit column → {{"type": "debit", "amount": 50000, "description": "Axis ac transfer", "date": "2025-11-29"}}
 
-Example input row:
-"20 Oct | withdrawal | 10,000.00 | | 15,000.00 Cr"  
-This has amount 10,000 in Debit(-) column → {{"type": "debit", "amount": 10000, "description": "withdrawal", "date": "2025-10-20"}}
+"22 Nov p2p online - 30,600.00 5,60,600.00 Cr"
+→ Amount 30600 is in Credit column → {{"type": "credit", "amount": 30600, "description": "p2p online", "date": "2025-11-22"}}
 
-Return ONLY valid JSON array. Extract ALL rows, don't skip any:
+RULES:
+1. Extract EVERY transaction row (not totals)
+2. Parse the columns correctly - look at position of amounts
+3. Debit amounts come BEFORE Credit amounts in each row
+4. The last number before "Cr" is Balance - IGNORE it
+5. Convert dates: "16 Oct" with year context → "2025-10-16"
+
+Return ONLY valid JSON array with ALL transactions:
 [
   {{"type": "credit", "amount": 25000, "description": "binance", "date": "2025-10-16"}},
-  {{"type": "debit", "amount": 10000, "description": "withdrawal", "date": "2025-10-20"}}
+  {{"type": "debit", "amount": 20000, "description": "phone pay", "date": "2025-11-21"}}
 ]
 
-If no transactions found: []
-
 Document content:
-{text[:15000]}
+{text[:20000]}
 """
     
     try:
