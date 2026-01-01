@@ -600,9 +600,6 @@ async def extract_transactions(
     if not check_permission(user, "can_create"):
         raise HTTPException(status_code=403, detail="No permission to create")
     
-    if not OPENAI_API_KEY:
-        raise HTTPException(status_code=500, detail="AI service not configured. Please add OPENAI_API_KEY to environment.")
-    
     # Read file
     file_bytes = await file.read()
     filename = file.filename.lower()
@@ -622,57 +619,12 @@ async def extract_transactions(
     if not text.strip():
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
-    # Use OpenAI to extract transactions
-    prompt = f"""Analyze this document and extract all financial transactions.
-For each transaction, identify:
-1. Type: "credit" (money received/incoming) or "debit" (money paid/outgoing)
-2. Amount: The numerical amount
-3. Description: Brief description of the transaction
-4. Date: If available in the document
-
-Return ONLY a valid JSON array of transactions. Example format:
-[
-  {{"type": "credit", "amount": 5000, "description": "Payment received from customer", "date": "2024-01-15"}},
-  {{"type": "debit", "amount": 2000, "description": "Electricity bill payment", "date": "2024-01-16"}}
-]
-
-If no transactions found, return empty array: []
-
-Document content:
-{text[:8000]}
-"""
-    
-    try:
-        response = openai_client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.1
-        )
-        response_text = response.choices[0].message.content
-        
-        # Extract JSON from response
-        json_match = re.search(r'\[[\s\S]*\]', response_text)
-        if json_match:
-            transactions = json.loads(json_match.group())
-        else:
-            transactions = []
-        
-        # Validate and clean transactions
-        cleaned = []
-        for txn in transactions:
-            if isinstance(txn, dict) and "type" in txn and "amount" in txn:
-                cleaned.append({
-                    "type": txn.get("type", "credit"),
-                    "amount": float(txn.get("amount", 0)),
-                    "description": txn.get("description", ""),
-                    "date": txn.get("date")
-                })
-        
-        return {"transactions": cleaned, "raw_text": text[:2000]}
-        
-    except Exception as e:
-        logging.error(f"AI extraction error: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"AI processing failed: {str(e)}")
+    # Return raw text for manual review - AI disabled to save credits
+    return {
+        "transactions": [],
+        "raw_text": text[:5000],
+        "message": "Document text extracted. Please add transactions manually from the Clients page."
+    }
 
 @api_router.post("/ai/bulk-add-transactions")
 async def bulk_add_transactions(
