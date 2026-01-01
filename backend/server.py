@@ -690,14 +690,33 @@ async def bulk_add_transactions(
         raise HTTPException(status_code=400, detail="Invalid transactions data")
     
     added = 0
+    skipped = 0
+    
     for txn in txn_list:
+        txn_type = txn.get("type", "credit")
+        txn_amount = float(txn.get("amount", 0))
+        txn_description = txn.get("description", "")
+        txn_date = txn.get("date") or datetime.now(timezone.utc).isoformat()
+        
+        # Check for duplicate (same client, type, amount, description)
+        existing = await db.transactions.find_one({
+            "client_id": client_id,
+            "type": txn_type,
+            "amount": txn_amount,
+            "description": txn_description
+        }, {"_id": 0})
+        
+        if existing:
+            skipped += 1
+            continue
+        
         transaction = {
             "id": str(uuid.uuid4()),
             "client_id": client_id,
-            "type": txn.get("type", "credit"),
-            "amount": float(txn.get("amount", 0)),
-            "description": txn.get("description", ""),
-            "date": txn.get("date") or datetime.now(timezone.utc).isoformat(),
+            "type": txn_type,
+            "amount": txn_amount,
+            "description": txn_description,
+            "date": txn_date,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "created_by": user["id"]
         }
@@ -717,7 +736,11 @@ async def bulk_add_transactions(
             )
         added += 1
     
-    return {"message": f"Added {added} transactions", "count": added}
+    message = f"Added {added} transactions"
+    if skipped > 0:
+        message += f", skipped {skipped} duplicates"
+    
+    return {"message": message, "count": added, "skipped": skipped}
 
 # ==================== REPORTS ====================
 
