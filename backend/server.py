@@ -678,9 +678,6 @@ async def extract_transactions(
     file: UploadFile = File(...),
     user: dict = Depends(get_current_user)
 ):
-    if not EMERGENT_API_KEY:
-        raise HTTPException(status_code=500, detail="AI service not configured. Please add EMERGENT_API_KEY to environment.")
-    
     if not check_permission(user, "can_create"):
         raise HTTPException(status_code=403, detail="No permission to create")
     
@@ -688,7 +685,18 @@ async def extract_transactions(
     file_bytes = await file.read()
     filename = file.filename.lower()
     
-    # Extract text based on file type
+    transactions = []
+    text = ""
+    
+    # For PDFs, try table extraction first (no AI needed for Khatabook format)
+    if filename.endswith('.pdf'):
+        transactions = parse_khatabook_pdf(file_bytes)
+        text = extract_text_from_pdf(file_bytes)
+        
+        if transactions:
+            return {"transactions": transactions, "raw_text": text[:2000], "method": "table_parsing"}
+    
+    # Fallback: Extract text for other file types
     if filename.endswith('.pdf'):
         text = extract_text_from_pdf(file_bytes)
     elif filename.endswith('.docx'):
@@ -703,47 +711,34 @@ async def extract_transactions(
     if not text.strip():
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
-    # Use OpenAI via Emergent to extract transactions
-    prompt = f"""Extract ALL financial amounts from this document.
-
-For each amount found, extract:
-- amount: the number
-- description: any text near the amount
-- date: date if visible (YYYY-MM-DD)
-- type: set as "credit" (user will fix manually)
-
-Skip rows containing "Total", "Balance", "Opening".
-
-Return JSON array:
-[
-  {{"type": "credit", "amount": 25000, "description": "binance", "date": "2025-10-16"}},
-  {{"type": "credit", "amount": 20000, "description": "phone pay", "date": "2025-11-21"}}
-]
+    # Use AI only as fallback
+    if not EMERGENT_API_KEY:
+        raise HTTPException(status_code=500, detail="AI service not configured.")
+    
+    prompt = f"""Extract ALL financial transactions from this document.
+For each transaction extract: type (credit/debit), amount, description, date.
+Return JSON array only.
 
 Document:
-{text[:20000]}
+{text[:15000]}
 """
     
     try:
         chat = LlmChat(
             api_key=EMERGENT_API_KEY,
             session_id=str(uuid.uuid4()),
-            system_message="You are a financial document analyzer. Extract transactions and return only valid JSON."
+            system_message="Extract transactions and return JSON array."
         )
         user_msg = UserMessage(text=prompt)
         response_text = await chat.send_message(user_msg)
         
-        # Extract JSON from response
         json_match = re.search(r'\[[\s\S]*\]', response_text)
         if json_match:
             transactions = json.loads(json_match.group())
-        else:
-            transactions = []
         
-        # Validate and clean transactions
         cleaned = []
         for txn in transactions:
-            if isinstance(txn, dict) and "type" in txn and "amount" in txn:
+            if isinstance(txn, dict) and "amount" in txn:
                 cleaned.append({
                     "type": txn.get("type", "credit"),
                     "amount": float(txn.get("amount", 0)),
@@ -751,11 +746,11 @@ Document:
                     "date": txn.get("date")
                 })
         
-        return {"transactions": cleaned, "raw_text": text[:2000]}
+        return {"transactions": cleaned, "raw_text": text[:2000], "method": "ai"}
         
     except Exception as e:
         logging.error(f"AI extraction error: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"AI processing failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Extraction failed: {str(e)}")
 
 @api_router.post("/ai/bulk-add-transactions")
 async def bulk_add_transactions(
