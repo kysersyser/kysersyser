@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 import jwt
 import bcrypt
-import google.generativeai as genai
+from google import genai
 from PyPDF2 import PdfReader
 from docx import Document
 import openpyxl
@@ -33,10 +33,9 @@ JWT_SECRET = os.environ.get('JWT_SECRET', 'khatabook-secret-key-2024')
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24
 
-# Configure Gemini
+# Configure Gemini with Emergent Key
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
-if GEMINI_API_KEY:
-    genai.configure(api_key=GEMINI_API_KEY)
+gemini_client = genai.Client(api_key=GEMINI_API_KEY)
 
 # Create the main app
 app = FastAPI(title="Khatabook AI")
