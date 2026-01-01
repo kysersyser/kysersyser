@@ -621,7 +621,7 @@ async def extract_transactions(
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
     # Use Gemini to extract transactions
-    model = genai.GenerativeModel('gemini-pro')
+    model = genai.GenerativeModel('gemini-2.0-flash')
     
     prompt = f"""Analyze this document and extract all financial transactions.
 For each transaction, identify:
