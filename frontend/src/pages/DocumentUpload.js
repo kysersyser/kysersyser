@@ -18,7 +18,9 @@ import {
   Loader2,
   ArrowUpRight,
   ArrowDownRight,
-  Sparkles
+  Sparkles,
+  IndianRupee,
+  Receipt
 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -108,7 +110,9 @@ const DocumentUpload = () => {
       if (transactions.length === 0) {
         toast.warning('No transactions found in the document');
       } else {
-        toast.success(`Found ${transactions.length} transactions`);
+        const totalCredit = transactions.filter(t => t.type === 'credit').reduce((sum, t) => sum + t.amount, 0);
+        const totalDebit = transactions.filter(t => t.type === 'debit').reduce((sum, t) => sum + t.amount, 0);
+        toast.success(`Found ${transactions.length} transactions | Credit: ₹${totalCredit.toLocaleString('en-IN')} | Debit: ₹${totalDebit.toLocaleString('en-IN')}`);
       }
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to extract transactions');
@@ -166,6 +170,11 @@ const DocumentUpload = () => {
       maximumFractionDigits: 0
     }).format(amount || 0);
   };
+
+  // Calculate totals for selected transactions
+  const selectedTxns = selectedTransactions.map(i => extractedTransactions[i]);
+  const totalCredit = selectedTxns.filter(t => t?.type === 'credit').reduce((sum, t) => sum + (t?.amount || 0), 0);
+  const totalDebit = selectedTxns.filter(t => t?.type === 'debit').reduce((sum, t) => sum + (t?.amount || 0), 0);
 
   if (!canCreate()) {
     return (
@@ -278,11 +287,30 @@ const DocumentUpload = () => {
         {/* Extracted Transactions */}
         <Card className="border-slate-200">
           <CardHeader>
-            <CardTitle className="font-heading">Extracted Transactions</CardTitle>
+            <CardTitle className="font-heading flex items-center justify-between">
+              <span>Extracted Transactions</span>
+              {extractedTransactions.length > 0 && (
+                <span className="text-sm font-normal text-slate-500">
+                  {extractedTransactions.length} found
+                </span>
+              )}
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             {extractedTransactions.length > 0 ? (
               <>
+                {/* Summary Stats */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-emerald-50 rounded-lg p-3 text-center">
+                    <p className="text-xs text-emerald-600 mb-1">Total Credit</p>
+                    <p className="font-mono font-bold text-emerald-700">{formatCurrency(totalCredit)}</p>
+                  </div>
+                  <div className="bg-rose-50 rounded-lg p-3 text-center">
+                    <p className="text-xs text-rose-600 mb-1">Total Debit</p>
+                    <p className="font-mono font-bold text-rose-600">{formatCurrency(totalDebit)}</p>
+                  </div>
+                </div>
+
                 {/* Client Select */}
                 <div className="space-y-2">
                   <Label>Select Client *</Label>
@@ -301,7 +329,7 @@ const DocumentUpload = () => {
                 </div>
 
                 {/* Transaction List */}
-                <div className="max-h-[400px] overflow-y-auto space-y-2">
+                <div className="max-h-[300px] overflow-y-auto space-y-2">
                   {extractedTransactions.map((txn, index) => (
                     <div
                       key={index}
@@ -343,7 +371,7 @@ const DocumentUpload = () => {
                 </div>
 
                 <p className="text-xs text-slate-500 text-center">
-                  Duplicates (same date, amount, description) will be automatically skipped
+                  Duplicates (same date + amount + description) will be skipped automatically
                 </p>
 
                 {/* Add Button */}
