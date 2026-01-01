@@ -583,23 +583,38 @@ def parse_khatabook_pdf(file_bytes: bytes) -> list:
                         if not row or len(row) < 4:
                             continue
                         
-                        # Skip header rows and total rows
+                        # Skip header rows, total rows, opening balance
                         row_text = ' '.join([str(cell) for cell in row if cell]).lower()
-                        if any(skip in row_text for skip in ['date', 'details', 'debit', 'credit', 'balance', 'total', 'opening', 'grand']):
-                            continue
+                        if any(skip in row_text for skip in ['date', 'details', 'debit(-)', 'credit(+)', 'total', 'opening', 'grand', 'balance']):
+                            if 'opening' not in row_text and 'total' not in row_text and 'grand' not in row_text:
+                                if 'date' in row_text and 'details' in row_text:
+                                    continue
+                            else:
+                                continue
                         
-                        # Parse row - typical structure: [Date, Details, Debit, Credit, Balance]
+                        # Parse row - structure: [Date, Details, Debit, Credit, Balance]
                         date_str = str(row[0]) if row[0] else ""
                         details = str(row[1]) if len(row) > 1 and row[1] else ""
-                        debit_str = str(row[2]) if len(row) > 2 and row[2] else ""
-                        credit_str = str(row[3]) if len(row) > 3 and row[3] else ""
+                        
+                        # Handle different column positions
+                        debit_str = ""
+                        credit_str = ""
+                        
+                        if len(row) >= 5:
+                            debit_str = str(row[2]) if row[2] else ""
+                            credit_str = str(row[3]) if row[3] else ""
+                        elif len(row) == 4:
+                            # Might be shifted
+                            debit_str = str(row[2]) if row[2] else ""
+                            credit_str = str(row[3]) if row[3] else ""
                         
                         # Clean amount strings
                         def parse_amount(s):
                             if not s or s.strip() in ['-', '', 'None', 'null']:
                                 return 0
-                            # Remove currency symbols, commas, spaces
+                            # Remove currency symbols, commas, spaces, "Cr", "Dr"
                             s = re.sub(r'[₹,\s]', '', s)
+                            s = re.sub(r'(Cr|Dr)$', '', s, flags=re.IGNORECASE)
                             try:
                                 return float(s)
                             except:
@@ -608,21 +623,24 @@ def parse_khatabook_pdf(file_bytes: bytes) -> list:
                         debit_amt = parse_amount(debit_str)
                         credit_amt = parse_amount(credit_str)
                         
+                        # Skip if no amounts found
+                        if debit_amt == 0 and credit_amt == 0:
+                            continue
+                        
                         # Parse date
                         def parse_date(d):
                             if not d:
                                 return None
-                            # Try to extract date like "16 Oct" or "16 October 2025"
                             months = {'jan': '01', 'feb': '02', 'mar': '03', 'apr': '04', 
                                      'may': '05', 'jun': '06', 'jul': '07', 'aug': '08',
                                      'sep': '09', 'oct': '10', 'nov': '11', 'dec': '12'}
-                            d = d.lower().strip()
+                            d_lower = d.lower().strip()
                             for m, num in months.items():
-                                if m in d:
+                                if m in d_lower:
                                     day_match = re.search(r'(\d{1,2})', d)
                                     if day_match:
                                         day = day_match.group(1).zfill(2)
-                                        year = '2025'  # Default year
+                                        year = '2025'
                                         year_match = re.search(r'20\d{2}', d)
                                         if year_match:
                                             year = year_match.group()
@@ -636,7 +654,7 @@ def parse_khatabook_pdf(file_bytes: bytes) -> list:
                             transactions.append({
                                 "type": "debit",
                                 "amount": debit_amt,
-                                "description": details,
+                                "description": details.strip() if details else "",
                                 "date": parsed_date
                             })
                         
@@ -644,7 +662,7 @@ def parse_khatabook_pdf(file_bytes: bytes) -> list:
                             transactions.append({
                                 "type": "credit", 
                                 "amount": credit_amt,
-                                "description": details,
+                                "description": details.strip() if details else "",
                                 "date": parsed_date
                             })
     except Exception as e:
