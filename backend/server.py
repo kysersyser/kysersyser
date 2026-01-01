@@ -1,15 +1,24 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, UploadFile, File, Form
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from pydantic import BaseModel, Field, ConfigDict, EmailStr
+from typing import List, Optional
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
+import jwt
+import bcrypt
+import google.generativeai as genai
+from PyPDF2 import PdfReader
+from docx import Document
+import openpyxl
+import io
+import json
+import re
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -19,52 +28,717 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+# JWT Config
+JWT_SECRET = os.environ.get('JWT_SECRET', 'khatabook-secret-key-2024')
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRATION_HOURS = 24
+
+# Configure Gemini
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+if GEMINI_API_KEY:
+    genai.configure(api_key=GEMINI_API_KEY)
+
+# Create the main app
+app = FastAPI(title="Khatabook AI")
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+security = HTTPBearer()
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
+# ==================== PYDANTIC MODELS ====================
+
+class UserCreate(BaseModel):
+    name: str
+    email: EmailStr
+    password: str
+    phone: Optional[str] = None
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    name: str
+    email: str
+    phone: Optional[str] = None
+    role: str
+    can_create: bool = False
+    can_edit: bool = False
+    can_delete: bool = False
+    created_at: str
+
+class UserPermissions(BaseModel):
+    can_create: bool
+    can_edit: bool
+    can_delete: bool
+
+class ClientCreate(BaseModel):
+    name: str
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    business_name: Optional[str] = None
+    notes: Optional[str] = None
+
+class ClientResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    name: str
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    business_name: Optional[str] = None
+    notes: Optional[str] = None
+    balance: float = 0.0
+    total_credit: float = 0.0
+    total_debit: float = 0.0
+    created_at: str
+    created_by: str
+
+class TransactionCreate(BaseModel):
+    client_id: str
+    type: str  # 'credit' or 'debit'
+    amount: float
+    description: Optional[str] = None
+    date: Optional[str] = None
+
+class TransactionResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    client_id: str
+    type: str
+    amount: float
+    description: Optional[str] = None
+    date: str
+    created_at: str
+    created_by: str
+
+class ExtractedTransaction(BaseModel):
+    type: str
+    amount: float
+    description: str
+    date: Optional[str] = None
+
+class DashboardStats(BaseModel):
+    total_clients: int
+    total_transactions: int
+    total_credit: float
+    total_debit: float
+    net_balance: float
+    recent_transactions: List[dict]
+
+# ==================== AUTH HELPERS ====================
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+def verify_password(password: str, hashed: str) -> bool:
+    return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('utf-8'))
+
+def create_token(user_id: str, role: str) -> str:
+    payload = {
+        "user_id": user_id,
+        "role": role,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS)
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user_id = payload.get("user_id")
+        user = await db.users.find_one({"id": user_id}, {"_id": 0})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+async def require_admin(user: dict = Depends(get_current_user)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+def check_permission(user: dict, permission: str) -> bool:
+    if user.get("role") == "admin":
+        return True
+    return user.get(permission, False)
+
+# ==================== AUTH ENDPOINTS ====================
+
+@api_router.post("/auth/register")
+async def register(user_data: UserCreate):
+    existing = await db.users.find_one({"email": user_data.email}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
     
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    # First user becomes admin
+    user_count = await db.users.count_documents({})
+    role = "admin" if user_count == 0 else "user"
+    
+    user = {
+        "id": str(uuid.uuid4()),
+        "name": user_data.name,
+        "email": user_data.email,
+        "phone": user_data.phone,
+        "password": hash_password(user_data.password),
+        "role": role,
+        "can_create": role == "admin",
+        "can_edit": role == "admin",
+        "can_delete": role == "admin",
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    
+    await db.users.insert_one(user)
+    token = create_token(user["id"], role)
+    
+    return {
+        "token": token,
+        "user": {
+            "id": user["id"],
+            "name": user["name"],
+            "email": user["email"],
+            "phone": user["phone"],
+            "role": user["role"],
+            "can_create": user["can_create"],
+            "can_edit": user["can_edit"],
+            "can_delete": user["can_delete"]
+        }
+    }
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+@api_router.post("/auth/login")
+async def login(credentials: UserLogin):
+    user = await db.users.find_one({"email": credentials.email}, {"_id": 0})
+    if not user or not verify_password(credentials.password, user["password"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    token = create_token(user["id"], user["role"])
+    
+    return {
+        "token": token,
+        "user": {
+            "id": user["id"],
+            "name": user["name"],
+            "email": user["email"],
+            "phone": user.get("phone"),
+            "role": user["role"],
+            "can_create": user.get("can_create", False),
+            "can_edit": user.get("can_edit", False),
+            "can_delete": user.get("can_delete", False)
+        }
+    }
 
-# Add your routes to the router instead of directly to app
+@api_router.get("/auth/me")
+async def get_me(user: dict = Depends(get_current_user)):
+    return {
+        "id": user["id"],
+        "name": user["name"],
+        "email": user["email"],
+        "phone": user.get("phone"),
+        "role": user["role"],
+        "can_create": user.get("can_create", False),
+        "can_edit": user.get("can_edit", False),
+        "can_delete": user.get("can_delete", False)
+    }
+
+# ==================== USER MANAGEMENT ====================
+
+@api_router.get("/users", response_model=List[UserResponse])
+async def get_users(admin: dict = Depends(require_admin)):
+    users = await db.users.find({}, {"_id": 0, "password": 0}).to_list(1000)
+    return users
+
+@api_router.put("/users/{user_id}/permissions")
+async def update_permissions(user_id: str, permissions: UserPermissions, admin: dict = Depends(require_admin)):
+    result = await db.users.update_one(
+        {"id": user_id},
+        {"$set": {
+            "can_create": permissions.can_create,
+            "can_edit": permissions.can_edit,
+            "can_delete": permissions.can_delete
+        }}
+    )
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"message": "Permissions updated"}
+
+@api_router.delete("/users/{user_id}")
+async def delete_user(user_id: str, admin: dict = Depends(require_admin)):
+    if admin["id"] == user_id:
+        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    result = await db.users.delete_one({"id": user_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"message": "User deleted"}
+
+# ==================== CLIENT ENDPOINTS ====================
+
+@api_router.post("/clients", response_model=ClientResponse)
+async def create_client(client_data: ClientCreate, user: dict = Depends(get_current_user)):
+    if not check_permission(user, "can_create"):
+        raise HTTPException(status_code=403, detail="No permission to create")
+    
+    client = {
+        "id": str(uuid.uuid4()),
+        "name": client_data.name,
+        "phone": client_data.phone,
+        "email": client_data.email,
+        "address": client_data.address,
+        "business_name": client_data.business_name,
+        "notes": client_data.notes,
+        "balance": 0.0,
+        "total_credit": 0.0,
+        "total_debit": 0.0,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_by": user["id"]
+    }
+    
+    await db.clients.insert_one(client)
+    return client
+
+@api_router.get("/clients", response_model=List[ClientResponse])
+async def get_clients(search: Optional[str] = None, user: dict = Depends(get_current_user)):
+    query = {}
+    if search:
+        query["$or"] = [
+            {"name": {"$regex": search, "$options": "i"}},
+            {"phone": {"$regex": search, "$options": "i"}},
+            {"business_name": {"$regex": search, "$options": "i"}}
+        ]
+    
+    clients = await db.clients.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return clients
+
+@api_router.get("/clients/{client_id}", response_model=ClientResponse)
+async def get_client(client_id: str, user: dict = Depends(get_current_user)):
+    client = await db.clients.find_one({"id": client_id}, {"_id": 0})
+    if not client:
+        raise HTTPException(status_code=404, detail="Client not found")
+    return client
+
+@api_router.put("/clients/{client_id}")
+async def update_client(client_id: str, client_data: ClientCreate, user: dict = Depends(get_current_user)):
+    if not check_permission(user, "can_edit"):
+        raise HTTPException(status_code=403, detail="No permission to edit")
+    
+    result = await db.clients.update_one(
+        {"id": client_id},
+        {"$set": {
+            "name": client_data.name,
+            "phone": client_data.phone,
+            "email": client_data.email,
+            "address": client_data.address,
+            "business_name": client_data.business_name,
+            "notes": client_data.notes
+        }}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Client not found")
+    return {"message": "Client updated"}
+
+@api_router.delete("/clients/{client_id}")
+async def delete_client(client_id: str, user: dict = Depends(get_current_user)):
+    if not check_permission(user, "can_delete"):
+        raise HTTPException(status_code=403, detail="No permission to delete")
+    
+    result = await db.clients.delete_one({"id": client_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Client not found")
+    
+    # Delete all transactions for this client
+    await db.transactions.delete_many({"client_id": client_id})
+    return {"message": "Client and transactions deleted"}
+
+# ==================== TRANSACTION ENDPOINTS ====================
+
+@api_router.post("/transactions", response_model=TransactionResponse)
+async def create_transaction(txn_data: TransactionCreate, user: dict = Depends(get_current_user)):
+    if not check_permission(user, "can_create"):
+        raise HTTPException(status_code=403, detail="No permission to create")
+    
+    # Verify client exists
+    client = await db.clients.find_one({"id": txn_data.client_id}, {"_id": 0})
+    if not client:
+        raise HTTPException(status_code=404, detail="Client not found")
+    
+    txn_date = txn_data.date or datetime.now(timezone.utc).isoformat()
+    
+    transaction = {
+        "id": str(uuid.uuid4()),
+        "client_id": txn_data.client_id,
+        "type": txn_data.type,
+        "amount": txn_data.amount,
+        "description": txn_data.description,
+        "date": txn_date,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_by": user["id"]
+    }
+    
+    await db.transactions.insert_one(transaction)
+    
+    # Update client balance
+    if txn_data.type == "credit":
+        await db.clients.update_one(
+            {"id": txn_data.client_id},
+            {"$inc": {"balance": txn_data.amount, "total_credit": txn_data.amount}}
+        )
+    else:
+        await db.clients.update_one(
+            {"id": txn_data.client_id},
+            {"$inc": {"balance": -txn_data.amount, "total_debit": txn_data.amount}}
+        )
+    
+    return transaction
+
+@api_router.get("/transactions", response_model=List[TransactionResponse])
+async def get_transactions(
+    client_id: Optional[str] = None,
+    type: Optional[str] = None,
+    user: dict = Depends(get_current_user)
+):
+    query = {}
+    if client_id:
+        query["client_id"] = client_id
+    if type:
+        query["type"] = type
+    
+    transactions = await db.transactions.find(query, {"_id": 0}).sort("date", -1).to_list(1000)
+    return transactions
+
+@api_router.get("/transactions/{txn_id}", response_model=TransactionResponse)
+async def get_transaction(txn_id: str, user: dict = Depends(get_current_user)):
+    txn = await db.transactions.find_one({"id": txn_id}, {"_id": 0})
+    if not txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    return txn
+
+@api_router.put("/transactions/{txn_id}")
+async def update_transaction(txn_id: str, txn_data: TransactionCreate, user: dict = Depends(get_current_user)):
+    if not check_permission(user, "can_edit"):
+        raise HTTPException(status_code=403, detail="No permission to edit")
+    
+    old_txn = await db.transactions.find_one({"id": txn_id}, {"_id": 0})
+    if not old_txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    # Revert old balance
+    if old_txn["type"] == "credit":
+        await db.clients.update_one(
+            {"id": old_txn["client_id"]},
+            {"$inc": {"balance": -old_txn["amount"], "total_credit": -old_txn["amount"]}}
+        )
+    else:
+        await db.clients.update_one(
+            {"id": old_txn["client_id"]},
+            {"$inc": {"balance": old_txn["amount"], "total_debit": -old_txn["amount"]}}
+        )
+    
+    # Update transaction
+    await db.transactions.update_one(
+        {"id": txn_id},
+        {"$set": {
+            "type": txn_data.type,
+            "amount": txn_data.amount,
+            "description": txn_data.description,
+            "date": txn_data.date or old_txn["date"]
+        }}
+    )
+    
+    # Apply new balance
+    if txn_data.type == "credit":
+        await db.clients.update_one(
+            {"id": old_txn["client_id"]},
+            {"$inc": {"balance": txn_data.amount, "total_credit": txn_data.amount}}
+        )
+    else:
+        await db.clients.update_one(
+            {"id": old_txn["client_id"]},
+            {"$inc": {"balance": -txn_data.amount, "total_debit": txn_data.amount}}
+        )
+    
+    return {"message": "Transaction updated"}
+
+@api_router.delete("/transactions/{txn_id}")
+async def delete_transaction(txn_id: str, user: dict = Depends(get_current_user)):
+    if not check_permission(user, "can_delete"):
+        raise HTTPException(status_code=403, detail="No permission to delete")
+    
+    txn = await db.transactions.find_one({"id": txn_id}, {"_id": 0})
+    if not txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    # Revert balance
+    if txn["type"] == "credit":
+        await db.clients.update_one(
+            {"id": txn["client_id"]},
+            {"$inc": {"balance": -txn["amount"], "total_credit": -txn["amount"]}}
+        )
+    else:
+        await db.clients.update_one(
+            {"id": txn["client_id"]},
+            {"$inc": {"balance": txn["amount"], "total_debit": -txn["amount"]}}
+        )
+    
+    await db.transactions.delete_one({"id": txn_id})
+    return {"message": "Transaction deleted"}
+
+# ==================== DASHBOARD ====================
+
+@api_router.get("/dashboard", response_model=DashboardStats)
+async def get_dashboard(user: dict = Depends(get_current_user)):
+    total_clients = await db.clients.count_documents({})
+    total_transactions = await db.transactions.count_documents({})
+    
+    # Aggregate totals
+    pipeline = [
+        {"$group": {
+            "_id": "$type",
+            "total": {"$sum": "$amount"}
+        }}
+    ]
+    totals = await db.transactions.aggregate(pipeline).to_list(10)
+    
+    total_credit = 0.0
+    total_debit = 0.0
+    for t in totals:
+        if t["_id"] == "credit":
+            total_credit = t["total"]
+        elif t["_id"] == "debit":
+            total_debit = t["total"]
+    
+    # Get recent transactions with client names
+    recent = await db.transactions.find({}, {"_id": 0}).sort("created_at", -1).limit(10).to_list(10)
+    
+    for txn in recent:
+        client = await db.clients.find_one({"id": txn["client_id"]}, {"_id": 0, "name": 1})
+        txn["client_name"] = client["name"] if client else "Unknown"
+    
+    return {
+        "total_clients": total_clients,
+        "total_transactions": total_transactions,
+        "total_credit": total_credit,
+        "total_debit": total_debit,
+        "net_balance": total_credit - total_debit,
+        "recent_transactions": recent
+    }
+
+# ==================== AI DOCUMENT PROCESSING ====================
+
+def extract_text_from_pdf(file_bytes: bytes) -> str:
+    reader = PdfReader(io.BytesIO(file_bytes))
+    text = ""
+    for page in reader.pages:
+        text += page.extract_text() or ""
+    return text
+
+def extract_text_from_docx(file_bytes: bytes) -> str:
+    doc = Document(io.BytesIO(file_bytes))
+    text = ""
+    for para in doc.paragraphs:
+        text += para.text + "\n"
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                text += cell.text + "\t"
+            text += "\n"
+    return text
+
+def extract_text_from_excel(file_bytes: bytes) -> str:
+    wb = openpyxl.load_workbook(io.BytesIO(file_bytes))
+    text = ""
+    for sheet in wb.worksheets:
+        for row in sheet.iter_rows(values_only=True):
+            row_text = "\t".join([str(cell) if cell else "" for cell in row])
+            text += row_text + "\n"
+    return text
+
+@api_router.post("/ai/extract-transactions")
+async def extract_transactions(
+    file: UploadFile = File(...),
+    user: dict = Depends(get_current_user)
+):
+    if not check_permission(user, "can_create"):
+        raise HTTPException(status_code=403, detail="No permission to create")
+    
+    if not GEMINI_API_KEY:
+        raise HTTPException(status_code=500, detail="AI service not configured. Please add GEMINI_API_KEY to environment.")
+    
+    # Read file
+    file_bytes = await file.read()
+    filename = file.filename.lower()
+    
+    # Extract text based on file type
+    if filename.endswith('.pdf'):
+        text = extract_text_from_pdf(file_bytes)
+    elif filename.endswith('.docx'):
+        text = extract_text_from_docx(file_bytes)
+    elif filename.endswith(('.xlsx', '.xls')):
+        text = extract_text_from_excel(file_bytes)
+    elif filename.endswith(('.txt', '.csv')):
+        text = file_bytes.decode('utf-8', errors='ignore')
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported file type. Use PDF, DOCX, XLSX, TXT, or CSV.")
+    
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="Could not extract text from file")
+    
+    # Use Gemini to extract transactions
+    model = genai.GenerativeModel('gemini-1.5-flash')
+    
+    prompt = f"""Analyze this document and extract all financial transactions.
+For each transaction, identify:
+1. Type: "credit" (money received/incoming) or "debit" (money paid/outgoing)
+2. Amount: The numerical amount
+3. Description: Brief description of the transaction
+4. Date: If available in the document
+
+Return ONLY a valid JSON array of transactions. Example format:
+[
+  {{"type": "credit", "amount": 5000, "description": "Payment received from customer", "date": "2024-01-15"}},
+  {{"type": "debit", "amount": 2000, "description": "Electricity bill payment", "date": "2024-01-16"}}
+]
+
+If no transactions found, return empty array: []
+
+Document content:
+{text[:8000]}
+"""
+    
+    try:
+        response = model.generate_content(prompt)
+        response_text = response.text
+        
+        # Extract JSON from response
+        json_match = re.search(r'\[[\s\S]*\]', response_text)
+        if json_match:
+            transactions = json.loads(json_match.group())
+        else:
+            transactions = []
+        
+        # Validate and clean transactions
+        cleaned = []
+        for txn in transactions:
+            if isinstance(txn, dict) and "type" in txn and "amount" in txn:
+                cleaned.append({
+                    "type": txn.get("type", "credit"),
+                    "amount": float(txn.get("amount", 0)),
+                    "description": txn.get("description", ""),
+                    "date": txn.get("date")
+                })
+        
+        return {"transactions": cleaned, "raw_text": text[:2000]}
+        
+    except Exception as e:
+        logging.error(f"AI extraction error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"AI processing failed: {str(e)}")
+
+@api_router.post("/ai/bulk-add-transactions")
+async def bulk_add_transactions(
+    client_id: str = Form(...),
+    transactions: str = Form(...),
+    user: dict = Depends(get_current_user)
+):
+    if not check_permission(user, "can_create"):
+        raise HTTPException(status_code=403, detail="No permission to create")
+    
+    # Verify client exists
+    client = await db.clients.find_one({"id": client_id}, {"_id": 0})
+    if not client:
+        raise HTTPException(status_code=404, detail="Client not found")
+    
+    try:
+        txn_list = json.loads(transactions)
+    except:
+        raise HTTPException(status_code=400, detail="Invalid transactions data")
+    
+    added = 0
+    for txn in txn_list:
+        transaction = {
+            "id": str(uuid.uuid4()),
+            "client_id": client_id,
+            "type": txn.get("type", "credit"),
+            "amount": float(txn.get("amount", 0)),
+            "description": txn.get("description", ""),
+            "date": txn.get("date") or datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_by": user["id"]
+        }
+        
+        await db.transactions.insert_one(transaction)
+        
+        # Update client balance
+        if transaction["type"] == "credit":
+            await db.clients.update_one(
+                {"id": client_id},
+                {"$inc": {"balance": transaction["amount"], "total_credit": transaction["amount"]}}
+            )
+        else:
+            await db.clients.update_one(
+                {"id": client_id},
+                {"$inc": {"balance": -transaction["amount"], "total_debit": transaction["amount"]}}
+            )
+        added += 1
+    
+    return {"message": f"Added {added} transactions", "count": added}
+
+# ==================== REPORTS ====================
+
+@api_router.get("/reports/summary")
+async def get_reports_summary(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    user: dict = Depends(get_current_user)
+):
+    query = {}
+    if start_date:
+        query["date"] = {"$gte": start_date}
+    if end_date:
+        if "date" in query:
+            query["date"]["$lte"] = end_date
+        else:
+            query["date"] = {"$lte": end_date}
+    
+    # Daily summary
+    daily_pipeline = [
+        {"$match": query} if query else {"$match": {}},
+        {"$addFields": {
+            "date_only": {"$substr": ["$date", 0, 10]}
+        }},
+        {"$group": {
+            "_id": {"date": "$date_only", "type": "$type"},
+            "total": {"$sum": "$amount"},
+            "count": {"$sum": 1}
+        }},
+        {"$sort": {"_id.date": -1}}
+    ]
+    
+    daily_data = await db.transactions.aggregate(daily_pipeline).to_list(100)
+    
+    # Process into chart-friendly format
+    daily_summary = {}
+    for item in daily_data:
+        date = item["_id"]["date"]
+        if date not in daily_summary:
+            daily_summary[date] = {"date": date, "credit": 0, "debit": 0}
+        daily_summary[date][item["_id"]["type"]] = item["total"]
+    
+    # Top clients by balance
+    top_clients = await db.clients.find({}, {"_id": 0}).sort("balance", -1).limit(10).to_list(10)
+    
+    return {
+        "daily_summary": list(daily_summary.values()),
+        "top_clients": top_clients
+    }
+
+# Root endpoint
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
-
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
-
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+    return {"message": "Khatabook AI API", "status": "running"}
 
 # Include the router in the main app
 app.include_router(api_router)
