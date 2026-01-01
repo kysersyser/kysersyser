@@ -35,7 +35,10 @@ JWT_EXPIRATION_HOURS = 24
 
 # Configure OpenAI with Emergent Key
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
-openai_client = OpenAI(api_key=OPENAI_API_KEY)
+openai_client = OpenAI(
+    api_key=OPENAI_API_KEY,
+    base_url="https://api.emergentagent.com/v1"
+)
 
 # Create the main app
 app = FastAPI(title="Khatabook AI")
