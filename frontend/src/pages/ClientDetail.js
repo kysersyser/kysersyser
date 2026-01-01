@@ -21,7 +21,9 @@ import {
   Building2,
   Pencil,
   Trash2,
-  Receipt
+  Receipt,
+  Download,
+  Calendar
 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -80,7 +82,9 @@ const ClientDetail = () => {
   const fetchTransactions = async () => {
     try {
       const response = await axios.get(`${API}/transactions`, { params: { client_id: id } });
-      setTransactions(response.data);
+      // Sort by date ascending for running balance calculation
+      const sorted = response.data.sort((a, b) => new Date(a.date) - new Date(b.date));
+      setTransactions(sorted);
     } catch (error) {
       console.error('Failed to fetch transactions:', error);
     } finally {
@@ -151,18 +155,63 @@ const ClientDetail = () => {
 
   const formatCurrency = (amount) => {
     return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0
-    }).format(amount || 0);
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(Math.abs(amount || 0));
   };
 
   const formatDate = (dateString) => {
     return new Date(dateString).toLocaleDateString('en-IN', {
       day: 'numeric',
-      month: 'short',
+      month: 'short'
+    });
+  };
+
+  const formatFullDate = (dateString) => {
+    return new Date(dateString).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'long',
       year: 'numeric'
     });
+  };
+
+  // Calculate running balance for each transaction
+  const getTransactionsWithBalance = () => {
+    let runningBalance = 0;
+    return transactions.map(txn => {
+      if (txn.type === 'credit') {
+        runningBalance += txn.amount;
+      } else {
+        runningBalance -= txn.amount;
+      }
+      return { ...txn, runningBalance };
+    });
+  };
+
+  // Group transactions by date
+  const groupByDate = (txns) => {
+    const grouped = {};
+    txns.forEach(txn => {
+      const dateKey = txn.date.split('T')[0];
+      if (!grouped[dateKey]) {
+        grouped[dateKey] = [];
+      }
+      grouped[dateKey].push(txn);
+    });
+    return grouped;
+  };
+
+  const transactionsWithBalance = getTransactionsWithBalance();
+  const groupedTransactions = groupByDate(transactionsWithBalance);
+  const sortedDates = Object.keys(groupedTransactions).sort((a, b) => new Date(b) - new Date(a));
+
+  // Get date range
+  const getDateRange = () => {
+    if (transactions.length === 0) return 'No transactions';
+    const dates = transactions.map(t => new Date(t.date));
+    const minDate = new Date(Math.min(...dates));
+    const maxDate = new Date(Math.max(...dates));
+    return `${minDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} - ${maxDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
   };
 
   if (loading || !client) {
@@ -186,11 +235,11 @@ const ClientDetail = () => {
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <div className="flex-1">
-          <h1 className="font-heading font-bold text-3xl text-slate-900 tracking-tight">{client.name}</h1>
-          {client.business_name && (
+          <h1 className="font-heading font-bold text-3xl text-slate-900 tracking-tight">{client.name} Statement</h1>
+          {client.phone && (
             <p className="text-slate-500 flex items-center gap-1 mt-1">
-              <Building2 className="w-4 h-4" />
-              {client.business_name}
+              <Phone className="w-4 h-4" />
+              {client.phone}
             </p>
           )}
         </div>
@@ -283,72 +332,42 @@ const ClientDetail = () => {
         </div>
       </div>
 
-      {/* Client Info & Balance Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Contact Info */}
-        <Card className="border-slate-200">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-slate-500">Contact Information</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {client.phone && (
-              <p className="flex items-center gap-3 text-slate-700">
-                <Phone className="w-4 h-4 text-slate-400" />
-                {client.phone}
-              </p>
-            )}
-            {client.email && (
-              <p className="flex items-center gap-3 text-slate-700">
-                <Mail className="w-4 h-4 text-slate-400" />
-                {client.email}
-              </p>
-            )}
-            {client.address && (
-              <p className="flex items-center gap-3 text-slate-700">
-                <MapPin className="w-4 h-4 text-slate-400" />
-                {client.address}
-              </p>
-            )}
-            {!client.phone && !client.email && !client.address && (
-              <p className="text-slate-400 text-sm">No contact info added</p>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Balance Summary */}
-        <Card className="border-slate-200 lg:col-span-2">
-          <CardContent className="p-6">
-            <div className="grid grid-cols-3 gap-6">
-              <div className="text-center">
-                <p className="text-sm text-slate-500 mb-1">Total Received</p>
-                <p className="text-2xl font-mono font-bold text-emerald-600">
-                  {formatCurrency(client.total_credit)}
-                </p>
-              </div>
-              <div className="text-center">
-                <p className="text-sm text-slate-500 mb-1">Total Given</p>
-                <p className="text-2xl font-mono font-bold text-rose-500">
-                  {formatCurrency(client.total_debit)}
-                </p>
-              </div>
-              <div className="text-center">
-                <p className="text-sm text-slate-500 mb-1">Net Balance</p>
-                <p className={`text-2xl font-mono font-bold ${
-                  client.balance >= 0 ? 'text-emerald-600' : 'text-rose-500'
-                }`}>
-                  {formatCurrency(client.balance)}
-                </p>
-              </div>
+      {/* Statement Header Card */}
+      <Card className="border-slate-200 bg-gradient-to-r from-indigo-50 to-slate-50">
+        <CardContent className="p-6">
+          <div className="flex items-center gap-2 text-slate-600 mb-4">
+            <Calendar className="w-4 h-4" />
+            <span className="text-sm">{getDateRange()}</span>
+          </div>
+          
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="bg-white rounded-lg p-4 shadow-sm">
+              <p className="text-xs text-slate-500 mb-1">Opening Balance</p>
+              <p className="font-mono font-bold text-slate-900">₹0.00</p>
             </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Transactions */}
-      <Card className="border-slate-200">
-        <CardHeader className="border-b border-slate-100">
-          <div className="flex items-center justify-between">
-            <CardTitle className="font-heading text-lg">Transaction Ledger</CardTitle>
+            <div className="bg-white rounded-lg p-4 shadow-sm">
+              <p className="text-xs text-rose-600 mb-1">Total Debit(-)</p>
+              <p className="font-mono font-bold text-rose-600">₹{formatCurrency(client.total_debit)}</p>
+            </div>
+            <div className="bg-white rounded-lg p-4 shadow-sm">
+              <p className="text-xs text-emerald-600 mb-1">Total Credit(+)</p>
+              <p className="font-mono font-bold text-emerald-600">₹{formatCurrency(client.total_credit)}</p>
+            </div>
+            <div className="bg-white rounded-lg p-4 shadow-sm">
+              <p className="text-xs text-slate-500 mb-1">Net Balance</p>
+              <p className={`font-mono font-bold ${client.balance >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                ₹{formatCurrency(client.balance)} {client.balance >= 0 ? 'Cr' : 'Dr'}
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                ({client.balance >= 0 ? `${client.name} will get` : `${client.name} will give`})
+              </p>
+            </div>
+          </div>
+          
+          <div className="mt-4 flex items-center justify-between">
+            <p className="text-sm text-slate-600">
+              <span className="font-medium">No. of Entries:</span> {transactions.length}
+            </p>
             {canCreate() && (
               <Dialog open={txnDialogOpen} onOpenChange={setTxnDialogOpen}>
                 <DialogTrigger asChild>
@@ -372,13 +391,13 @@ const ClientDetail = () => {
                           <SelectItem value="credit">
                             <span className="flex items-center gap-2 text-emerald-600">
                               <ArrowDownRight className="w-4 h-4" />
-                              Credit (Received)
+                              Credit (+)
                             </span>
                           </SelectItem>
                           <SelectItem value="debit">
                             <span className="flex items-center gap-2 text-rose-500">
                               <ArrowUpRight className="w-4 h-4" />
-                              Debit (Given)
+                              Debit (-)
                             </span>
                           </SelectItem>
                         </SelectContent>
@@ -398,11 +417,11 @@ const ClientDetail = () => {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>Description</Label>
+                      <Label>Details</Label>
                       <Input
                         value={txnForm.description}
                         onChange={(e) => setTxnForm({ ...txnForm, description: e.target.value })}
-                        placeholder="Payment for goods..."
+                        placeholder="binance, gpay, cash..."
                         data-testid="txn-description-input"
                       />
                     </div>
@@ -423,68 +442,79 @@ const ClientDetail = () => {
               </Dialog>
             )}
           </div>
-        </CardHeader>
+        </CardContent>
+      </Card>
+
+      {/* Transaction Table */}
+      <Card className="border-slate-200">
         <CardContent className="p-0">
           {transactions.length > 0 ? (
-            <div className="divide-y divide-slate-100">
-              {transactions.map((txn, index) => (
-                <div 
-                  key={txn.id}
-                  className="flex items-center justify-between p-4 transaction-row"
-                  data-testid={`transaction-row-${index}`}
-                >
-                  <div className="flex items-center gap-4">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
-                      txn.type === 'credit' ? 'bg-emerald-100' : 'bg-rose-100'
-                    }`}>
-                      {txn.type === 'credit' ? (
-                        <ArrowDownRight className="w-5 h-5 text-emerald-600" />
-                      ) : (
-                        <ArrowUpRight className="w-5 h-5 text-rose-500" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="font-medium text-slate-900">
-                        {txn.description || (txn.type === 'credit' ? 'Payment Received' : 'Payment Given')}
-                      </p>
-                      <p className="text-sm text-slate-500 font-mono">{formatDate(txn.date)}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <p className={`font-mono font-semibold text-lg ${
-                      txn.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'
-                    }`}>
-                      {txn.type === 'credit' ? '+' : '-'}{formatCurrency(txn.amount)}
-                    </p>
-                    {canDelete() && (
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-500">
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Delete Transaction?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This will permanently delete this transaction and update the client's balance.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction 
-                              onClick={() => handleDeleteTransaction(txn.id)}
-                              className="bg-red-600 hover:bg-red-700"
-                            >
-                              Delete
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    )}
-                  </div>
-                </div>
-              ))}
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-slate-50 border-b border-slate-200">
+                  <tr>
+                    <th className="text-left p-4 text-sm font-semibold text-slate-600">Date</th>
+                    <th className="text-left p-4 text-sm font-semibold text-slate-600">Details</th>
+                    <th className="text-right p-4 text-sm font-semibold text-rose-600">Debit(-)</th>
+                    <th className="text-right p-4 text-sm font-semibold text-emerald-600">Credit(+)</th>
+                    <th className="text-right p-4 text-sm font-semibold text-slate-600">Balance</th>
+                    {canDelete() && <th className="p-4 w-10"></th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sortedDates.map(dateKey => (
+                    groupedTransactions[dateKey].map((txn, idx) => (
+                      <tr key={txn.id} className="hover:bg-slate-50 transition-colors">
+                        <td className="p-4 text-sm text-slate-600 font-mono">
+                          {formatDate(txn.date)}
+                        </td>
+                        <td className="p-4 text-sm text-slate-900">
+                          {txn.description || '-'}
+                        </td>
+                        <td className="p-4 text-sm text-right font-mono text-rose-600">
+                          {txn.type === 'debit' ? formatCurrency(txn.amount) : ''}
+                        </td>
+                        <td className="p-4 text-sm text-right font-mono text-emerald-600">
+                          {txn.type === 'credit' ? formatCurrency(txn.amount) : ''}
+                        </td>
+                        <td className="p-4 text-sm text-right font-mono font-medium">
+                          <span className={txn.runningBalance >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                            {formatCurrency(txn.runningBalance)} {txn.runningBalance >= 0 ? 'Cr' : 'Dr'}
+                          </span>
+                        </td>
+                        {canDelete() && (
+                          <td className="p-4">
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-red-500">
+                                  <Trash2 className="w-4 h-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Delete Transaction?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This will permanently delete this transaction and update the balance.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction 
+                                    onClick={() => handleDeleteTransaction(txn.id)}
+                                    className="bg-red-600 hover:bg-red-700"
+                                  >
+                                    Delete
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : (
             <div className="p-12 text-center">
