@@ -683,7 +683,6 @@ Document content:
 async def bulk_add_transactions(
     client_id: str = Form(...),
     transactions: str = Form(...),
-    skip_duplicate_check: bool = Form(default=False),
     user: dict = Depends(get_current_user)
 ):
     if not check_permission(user, "can_create"):
@@ -700,32 +699,26 @@ async def bulk_add_transactions(
         raise HTTPException(status_code=400, detail="Invalid transactions data")
     
     added = 0
-    duplicates = []
+    skipped = 0
     
     for txn in txn_list:
         txn_type = txn.get("type", "credit")
         txn_amount = float(txn.get("amount", 0))
         txn_description = txn.get("description", "")
-        txn_date = txn.get("date") or datetime.now(timezone.utc).isoformat()
+        txn_date = txn.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
         
-        # Check for duplicate (same client, type, amount, description) - only if not skipping
-        if not skip_duplicate_check:
-            existing = await db.transactions.find_one({
-                "client_id": client_id,
-                "type": txn_type,
-                "amount": txn_amount,
-                "description": txn_description
-            }, {"_id": 0})
-            
-            if existing:
-                duplicates.append({
-                    "type": txn_type,
-                    "amount": txn_amount,
-                    "description": txn_description,
-                    "date": txn_date,
-                    "existing_date": existing.get("date")
-                })
-                continue
+        # Check for duplicate (same client, type, amount, description, AND date)
+        existing = await db.transactions.find_one({
+            "client_id": client_id,
+            "type": txn_type,
+            "amount": txn_amount,
+            "description": txn_description,
+            "date": {"$regex": f"^{txn_date[:10]}"}  # Match date prefix
+        }, {"_id": 0})
+        
+        if existing:
+            skipped += 1
+            continue
         
         transaction = {
             "id": str(uuid.uuid4()),
@@ -754,10 +747,9 @@ async def bulk_add_transactions(
         added += 1
     
     return {
-        "message": f"Added {added} transactions",
-        "count": added,
-        "duplicates": duplicates,
-        "has_duplicates": len(duplicates) > 0
+        "message": f"Added {added} new transactions, skipped {skipped} duplicates",
+        "added": added,
+        "skipped": skipped
     }
 
 # ==================== REPORTS ====================
