@@ -620,29 +620,33 @@ async def extract_transactions(
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
     # Use OpenAI via Emergent to extract transactions
-    prompt = f"""Analyze this document carefully and extract ALL financial transactions, including duplicates if they exist.
+    prompt = f"""You are a financial document analyzer. Analyze this document and extract ALL transactions.
 
-For EACH transaction found, identify:
-1. Type: "credit" (money received/incoming/deposit/payment received) or "debit" (money paid/outgoing/expense/payment made)
-2. Amount: The exact numerical amount (numbers only, no currency symbols)
-3. Description: Brief description of the transaction
-4. Date: Date if mentioned (format: YYYY-MM-DD)
+IMPORTANT - Identify transaction TYPE correctly:
+- DEBIT (-): Money PAID OUT, expenses, payments made, withdrawals, purchases, bills paid, money given
+- CREDIT (+): Money RECEIVED, income, deposits, payments received, money collected, sales
 
-IMPORTANT:
-- Extract EVERY transaction, even if amounts or descriptions repeat
-- Include ALL entries from tables, lists, or statements
-- Do not skip or merge similar transactions
-- Each row/line with an amount is a separate transaction
+For EACH transaction found, extract:
+1. type: "debit" OR "credit" (based on above rules)
+2. amount: numerical amount only
+3. description: brief description
+4. date: date if available (YYYY-MM-DD format)
 
-Return ONLY a valid JSON array. Example:
+RULES:
+- If document shows "Dr" or "-" or "paid" or "expense" or "withdrawal" → type = "debit"
+- If document shows "Cr" or "+" or "received" or "deposit" or "income" → type = "credit"
+- Extract EVERY transaction, even duplicates
+- Each row/line with amount is separate transaction
+
+Return ONLY valid JSON array:
 [
-  {{"type": "credit", "amount": 5000, "description": "Payment from customer", "date": "2024-01-15"}},
-  {{"type": "debit", "amount": 2000, "description": "Bill payment", "date": "2024-01-16"}}
+  {{"type": "debit", "amount": 5000, "description": "Bill payment", "date": "2024-01-15"}},
+  {{"type": "credit", "amount": 10000, "description": "Payment received", "date": "2024-01-16"}}
 ]
 
-If no transactions found, return: []
+If no transactions: []
 
-Document content:
+Document:
 {text[:12000]}
 """
     
