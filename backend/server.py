@@ -622,44 +622,23 @@ async def extract_transactions(
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
     # Use OpenAI via Emergent to extract transactions
-    prompt = f"""You are analyzing a Khatabook financial statement PDF.
+    prompt = f"""Extract ALL financial amounts from this document.
 
-THE DOCUMENT HAS THIS EXACT STRUCTURE:
-- Column headers: Date | Details | Debit(-) | Credit(+) | Balance
-- Each row is ONE transaction
-- If amount is in "Debit(-)" column = type is "debit" 
-- If amount is in "Credit(+)" column = type is "credit"
-- "-" or empty means no amount in that column
-- IGNORE "Balance" column - don't create transactions from it
-- IGNORE rows with "Total" (October Total, November Total, Grand Total)
+For each amount found, extract:
+- amount: the number
+- description: any text near the amount
+- date: date if visible (YYYY-MM-DD)
+- type: set as "credit" (user will fix manually)
 
-EXAMPLES FROM THIS DOCUMENT:
-"16 Oct binance - 25,000.00 25,000.00 Cr" 
-→ Amount 25000 is in Credit column → {{"type": "credit", "amount": 25000, "description": "binance", "date": "2025-10-16"}}
+Skip rows containing "Total", "Balance", "Opening".
 
-"21 Nov phone pay 20,000.00 - 4,90,000.00 Cr"
-→ Amount 20000 is in Debit column → {{"type": "debit", "amount": 20000, "description": "phone pay", "date": "2025-11-21"}}
-
-"29 Nov Axis ac transfer 50,000.00 - 9,34,600.00 Cr"
-→ Amount 50000 is in Debit column → {{"type": "debit", "amount": 50000, "description": "Axis ac transfer", "date": "2025-11-29"}}
-
-"22 Nov p2p online - 30,600.00 5,60,600.00 Cr"
-→ Amount 30600 is in Credit column → {{"type": "credit", "amount": 30600, "description": "p2p online", "date": "2025-11-22"}}
-
-RULES:
-1. Extract EVERY transaction row (not totals)
-2. Parse the columns correctly - look at position of amounts
-3. Debit amounts come BEFORE Credit amounts in each row
-4. The last number before "Cr" is Balance - IGNORE it
-5. Convert dates: "16 Oct" with year context → "2025-10-16"
-
-Return ONLY valid JSON array with ALL transactions:
+Return JSON array:
 [
   {{"type": "credit", "amount": 25000, "description": "binance", "date": "2025-10-16"}},
-  {{"type": "debit", "amount": 20000, "description": "phone pay", "date": "2025-11-21"}}
+  {{"type": "credit", "amount": 20000, "description": "phone pay", "date": "2025-11-21"}}
 ]
 
-Document content:
+Document:
 {text[:20000]}
 """
     
