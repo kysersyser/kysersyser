@@ -9,6 +9,7 @@ import ClientDetail from "./pages/ClientDetail";
 import DocumentUpload from "./pages/DocumentUpload";
 import Users from "./pages/Users";
 import Reports from "./pages/Reports";
+import Settings from "./pages/Settings";
 import Layout from "./components/Layout";
 
 const ProtectedRoute = ({ children }) => {
