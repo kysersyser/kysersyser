@@ -597,8 +597,8 @@ async def extract_transactions(
     if not check_permission(user, "can_create"):
         raise HTTPException(status_code=403, detail="No permission to create")
     
-    if not GEMINI_API_KEY:
-        raise HTTPException(status_code=500, detail="AI service not configured. Please add GEMINI_API_KEY to environment.")
+    if not OPENAI_API_KEY:
+        raise HTTPException(status_code=500, detail="AI service not configured. Please add OPENAI_API_KEY to environment.")
     
     # Read file
     file_bytes = await file.read()
@@ -619,7 +619,7 @@ async def extract_transactions(
     if not text.strip():
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
-    # Use Gemini to extract transactions
+    # Use OpenAI to extract transactions
     prompt = f"""Analyze this document and extract all financial transactions.
 For each transaction, identify:
 1. Type: "credit" (money received/incoming) or "debit" (money paid/outgoing)
@@ -640,11 +640,12 @@ Document content:
 """
     
     try:
-        response = gemini_client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=prompt
+        response = openai_client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.1
         )
-        response_text = response.text
+        response_text = response.choices[0].message.content
         
         # Extract JSON from response
         json_match = re.search(r'\[[\s\S]*\]', response_text)
