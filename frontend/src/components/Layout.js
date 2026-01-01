@@ -11,7 +11,8 @@ import {
   Menu,
   X,
   BookOpen,
-  UserCog
+  UserCog,
+  Settings
 } from 'lucide-react';
 
 const Layout = ({ children }) => {
