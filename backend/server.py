@@ -639,7 +639,11 @@ Document content:
 """
     
     try:
-        chat = LlmChat(api_key=EMERGENT_API_KEY)
+        chat = LlmChat(
+            api_key=EMERGENT_API_KEY,
+            session_id=str(uuid.uuid4()),
+            system_message="You are a financial document analyzer. Extract transactions and return only valid JSON."
+        )
         response_text = await chat.chat(prompt)
         
         # Extract JSON from response
