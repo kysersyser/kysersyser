@@ -620,8 +620,6 @@ async def extract_transactions(
         raise HTTPException(status_code=400, detail="Could not extract text from file")
     
     # Use Gemini to extract transactions
-    model = genai.GenerativeModel('gemini-2.0-flash')
-    
     prompt = f"""Analyze this document and extract all financial transactions.
 For each transaction, identify:
 1. Type: "credit" (money received/incoming) or "debit" (money paid/outgoing)
@@ -642,7 +640,10 @@ Document content:
 """
     
     try:
-        response = model.generate_content(prompt)
+        response = gemini_client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=prompt
+        )
         response_text = response.text
         
         # Extract JSON from response
