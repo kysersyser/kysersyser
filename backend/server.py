@@ -567,9 +567,90 @@ def extract_text_from_pdf(file_bytes: bytes) -> str:
     text = ""
     for page in reader.pages:
         page_text = page.extract_text() or ""
-        # Preserve line structure
         text += page_text + "\n"
     return text
+
+def parse_khatabook_pdf(file_bytes: bytes) -> list:
+    """Parse Khatabook PDF and extract transactions with correct debit/credit types"""
+    transactions = []
+    
+    try:
+        with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
+            for page in pdf.pages:
+                tables = page.extract_tables()
+                for table in tables:
+                    for row in table:
+                        if not row or len(row) < 4:
+                            continue
+                        
+                        # Skip header rows and total rows
+                        row_text = ' '.join([str(cell) for cell in row if cell]).lower()
+                        if any(skip in row_text for skip in ['date', 'details', 'debit', 'credit', 'balance', 'total', 'opening', 'grand']):
+                            continue
+                        
+                        # Parse row - typical structure: [Date, Details, Debit, Credit, Balance]
+                        date_str = str(row[0]) if row[0] else ""
+                        details = str(row[1]) if len(row) > 1 and row[1] else ""
+                        debit_str = str(row[2]) if len(row) > 2 and row[2] else ""
+                        credit_str = str(row[3]) if len(row) > 3 and row[3] else ""
+                        
+                        # Clean amount strings
+                        def parse_amount(s):
+                            if not s or s.strip() in ['-', '', 'None', 'null']:
+                                return 0
+                            # Remove currency symbols, commas, spaces
+                            s = re.sub(r'[₹,\s]', '', s)
+                            try:
+                                return float(s)
+                            except:
+                                return 0
+                        
+                        debit_amt = parse_amount(debit_str)
+                        credit_amt = parse_amount(credit_str)
+                        
+                        # Parse date
+                        def parse_date(d):
+                            if not d:
+                                return None
+                            # Try to extract date like "16 Oct" or "16 October 2025"
+                            months = {'jan': '01', 'feb': '02', 'mar': '03', 'apr': '04', 
+                                     'may': '05', 'jun': '06', 'jul': '07', 'aug': '08',
+                                     'sep': '09', 'oct': '10', 'nov': '11', 'dec': '12'}
+                            d = d.lower().strip()
+                            for m, num in months.items():
+                                if m in d:
+                                    day_match = re.search(r'(\d{1,2})', d)
+                                    if day_match:
+                                        day = day_match.group(1).zfill(2)
+                                        year = '2025'  # Default year
+                                        year_match = re.search(r'20\d{2}', d)
+                                        if year_match:
+                                            year = year_match.group()
+                                        return f"{year}-{num}-{day}"
+                            return None
+                        
+                        parsed_date = parse_date(date_str)
+                        
+                        # Create transaction based on which column has amount
+                        if debit_amt > 0:
+                            transactions.append({
+                                "type": "debit",
+                                "amount": debit_amt,
+                                "description": details,
+                                "date": parsed_date
+                            })
+                        
+                        if credit_amt > 0:
+                            transactions.append({
+                                "type": "credit", 
+                                "amount": credit_amt,
+                                "description": details,
+                                "date": parsed_date
+                            })
+    except Exception as e:
+        logging.error(f"PDF table parsing error: {e}")
+    
+    return transactions
 
 def extract_text_from_docx(file_bytes: bytes) -> str:
     doc = Document(io.BytesIO(file_bytes))
